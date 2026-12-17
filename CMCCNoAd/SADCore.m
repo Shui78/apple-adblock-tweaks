@@ -255,6 +255,8 @@ static NSArray<NSString *> *SADBaseKeywords(void) {
             @"qnlaunch", @"tvklaunch", @"qqlivead", @"qntvad", @"tencentad",
             // 酷狗系
             @"kugouad", @"kglaunch",
+            // 中国移动
+            @"cmccstartcontent", @"startcontentview",
         ];
     });
     return keywords;
