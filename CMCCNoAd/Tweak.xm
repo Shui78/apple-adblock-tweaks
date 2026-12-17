@@ -200,19 +200,25 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
         char safeModeMarker[PATH_MAX];
         char legacyLaunch[PATH_MAX];
         char legacySafeMode[PATH_MAX];
+        char legacy2Launch[PATH_MAX];
+        char legacy2SafeMode[PATH_MAX];
         snprintf(cacheDir, sizeof(cacheDir), "%s/Library/Caches", home);
         mkdir(cacheDir, 0755);
         snprintf(logPath, sizeof(logPath), "%s/CMCCNoAd.log", cacheDir);
         snprintf(crashLogPath, sizeof(crashLogPath), "%s/CMCCNoAd-crash.log", cacheDir);
-        snprintf(launchMarker, sizeof(launchMarker), "%s/.CMCCNoAd2.launch", cacheDir);
-        snprintf(safeModeMarker, sizeof(safeModeMarker), "%s/.CMCCNoAd2.safemode", cacheDir);
+        snprintf(launchMarker, sizeof(launchMarker), "%s/.CMCCNoAd3.launch", cacheDir);
+        snprintf(safeModeMarker, sizeof(safeModeMarker), "%s/.CMCCNoAd3.safemode", cacheDir);
         snprintf(legacyLaunch, sizeof(legacyLaunch), "%s/.CMCCNoAd.launch", cacheDir);
         snprintf(legacySafeMode, sizeof(legacySafeMode), "%s/.CMCCNoAd.safemode", cacheDir);
+        snprintf(legacy2Launch, sizeof(legacy2Launch), "%s/.CMCCNoAd2.launch", cacheDir);
+        snprintf(legacy2SafeMode, sizeof(legacy2SafeMode), "%s/.CMCCNoAd2.safemode", cacheDir);
         strlcpy(CMCCLaunchMarkerPath, launchMarker, sizeof(CMCCLaunchMarkerPath));
 
         // 清理旧版本遗留的标记，避免被历史崩溃卡在安全模式里
         unlink(legacyLaunch);
         unlink(legacySafeMode);
+        unlink(legacy2Launch);
+        unlink(legacy2SafeMode);
 
         BOOL previousCrashed = CMCCPathExists(launchMarker);
         if (previousCrashed) {
@@ -232,12 +238,14 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
 
         CMCCLogBegin([NSString stringWithUTF8String:logPath]);
         CMCCLogInstallCrashHandlers();
-        CMCCLog(@"==== CMCCNoAd v1.5.0-debug ctor pid=%d bundle=%@ home=%s previousCrashed=%d ====",
+        CMCCLog(@"==== CMCCNoAd v1.5.1-debug ctor pid=%d bundle=%@ home=%s previousCrashed=%d ====",
                 getpid(), [NSBundle mainBundle].bundleIdentifier, home, previousCrashed);
 
-        NSString *previousLog = previousCrashed
-            ? CMCCLogReadFile([NSString stringWithUTF8String:crashLogPath])
-            : nil;
+        // 无论如何都尝试读取上一次的崩溃日志（上次崩溃可能发生在更早一次启动里）
+        NSString *previousLog = CMCCLogReadFile([NSString stringWithUTF8String:crashLogPath]);
+        if (previousLog.length == 0 && previousCrashed) {
+            previousLog = CMCCLogReadFile([NSString stringWithUTF8String:crashLogPath]);
+        }
 
         // 安全模式：10 分钟内不再注入，避免反复闪退；每次启动都会弹提示
         struct stat safeInfo;
@@ -247,8 +255,8 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
                 CMCCLog(@"safe mode active (remaining %lds), skip injection",
                         (long)(600 - (now - safeInfo.st_mtime)));
                 NSString *message = previousLog.length > 0
-                    ? @"上次启动发生崩溃，当前处于安全模式（10 分钟内不注入插件），本次不会去广告。日志已复制到剪贴板，直接粘贴发给开发者；也可用 Filza 查看 App 沙盒 Library/Caches/CMCCNoAd.log。"
-                    : @"上次启动在插件写入日志前就退出了（多半是 dylib 加载阶段被系统拒绝，或 App 自身检测到注入）。当前处于安全模式，本次不会注入。请把这张截图发给开发者。";
+                    ? @"检测到上次启动异常退出，当前处于安全模式（10 分钟内不注入插件），本次不会去广告。崩溃日志已复制到剪贴板，直接粘贴发给开发者即可。"
+                    : @"没有读到崩溃日志（可能上次崩溃发生在插件写入日志之前）。当前处于安全模式，本次不会注入。请把这张截图发给开发者，并告知越狱环境。";
                 CMCCLogShowAlert(@"CMCCNoAd 安全模式", previousLog.length > 0 ? previousLog : message);
                 if (previousLog.length == 0) {
                     // 无日志时也把上述说明复制到剪贴板
@@ -273,8 +281,7 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
             return;
         }
 
-        unlink(crashLogPath);
-
+        // 保留旧的崩溃日志文件，直到下一次崩溃时被覆盖
         FILE *markerFile = fopen(launchMarker, "w");
         if (markerFile != NULL) {
             fclose(markerFile);
@@ -306,7 +313,7 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
                 CMCCLog(@"after 2s: seen=%ld blocked=%ld",
                         (long)[CMCCAdBlock seenCount], (long)[CMCCAdBlock blockedCount]);
                 NSString *status = [NSString stringWithFormat:
-                    @"CMCCNoAd 1.5 调试版已注入\n网络层: 见到 %ld 个请求 / 拦截 %ld 个\n控制器层: %@",
+                    @"CMCCNoAd 1.5.1 调试版已注入\n网络层: 见到 %ld 个请求 / 拦截 %ld 个\n控制器层: %@",
                     (long)[CMCCAdBlock seenCount],
                     (long)[CMCCAdBlock blockedCount],
                     [SADCore shared].config.blockControllers ? @"开" : @"关"];
