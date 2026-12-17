@@ -18,7 +18,7 @@
    - `/biz-orange/DN/emotionMarket`
    - `/ngpsie/psieappaiddsdkserver/merger/getFeatureAndInferRule`（`h.app.coc.10086.cn`，开屏广告 SDK 特性开关）
    - `/zapi/app_common/homeWelcome/welcome.do`（`m.sd.10086.cn`）
-2. **控制器层**：Hook `UIViewController`，在 `viewWillAppear` 首帧绘制前把广告控制器隐藏，`viewDidAppear` 后立即无动画关闭
+2. **控制器层**：Hook `UIViewController`，在 `viewWillAppear` 首帧绘制前把广告控制器隐藏，`viewDidAppear` 后隐藏并延迟关闭，避免与 App 自身转场冲突
 3. **交互层**：启动后 12 秒内自动点击「跳过 / Skip」、把占屏大图/视频设为透明、禁用摇一摇（加速度计/陀螺仪）并拦截广告跳转
 
 ### 安装

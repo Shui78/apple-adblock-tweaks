@@ -37,7 +37,9 @@
     %orig;
     @try {
         if ([SADCore shouldBlockViewController:self]) {
-            [SADCore suppressBlockedViewController:self];
+            // 先隐藏视图避免闪现，再延迟关闭，避免与 App 自身的页面转场冲突
+            [SADCore hideBlockedViewController:self];
+            [SADCore dismissBlockedViewController:self];
         }
     } @catch (NSException *exception) {
         (void)exception;
@@ -156,11 +158,59 @@ completionHandler:(void (^)(BOOL success))completion {
 
 %ctor {
     @autoreleasepool {
-        if (![SADCore isEligibleProcess]) {
+        // 崩溃自保护：
+        // 1) 注入前写入 launch 标记，稳定运行 3 秒后删除；
+        // 2) 若下次启动时标记仍在，说明上次注入后 3 秒内发生了崩溃；
+        // 3) 此时进入安全模式：30 分钟内不再注入任何 Hook，保证 App 能正常打开。
+        NSFileManager *fileManager = [NSFileManager defaultManager];
+        NSString *cacheDirectory = [NSHomeDirectory()
+            stringByAppendingPathComponent:@"Library/Caches"];
+        [fileManager createDirectoryAtPath:cacheDirectory
+               withIntermediateDirectories:YES
+                                attributes:nil
+                                     error:nil];
+        NSString *launchMarker = [cacheDirectory stringByAppendingPathComponent:@".CMCCNoAd.launch"];
+        NSString *safeModeMarker = [cacheDirectory stringByAppendingPathComponent:@".CMCCNoAd.safemode"];
+
+        NSDate *safeModeUntil = nil;
+        if ([fileManager fileExistsAtPath:safeModeMarker]) {
+            NSDictionary *attributes = [fileManager attributesOfItemAtPath:safeModeMarker error:nil];
+            NSDate *started = attributes[NSFileModificationDate];
+            if (started != nil) {
+                safeModeUntil = [started dateByAddingTimeInterval:1800.0];
+            }
+            if (safeModeUntil == nil || [safeModeUntil timeIntervalSinceNow] <= 0) {
+                [fileManager removeItemAtPath:safeModeMarker error:nil];
+            }
+        }
+        if (safeModeUntil != nil && [safeModeUntil timeIntervalSinceNow] > 0) {
+            [fileManager removeItemAtPath:launchMarker error:nil];
             return;
         }
-        %init(CMCCNoAdHooks);
-        [SADCore install];
-        [CMCCAdBlock install];
+
+        if ([fileManager fileExistsAtPath:launchMarker]) {
+            // 上次启动异常退出：写入安全模式标记，本次不注入
+            [fileManager removeItemAtPath:launchMarker error:nil];
+            [fileManager createFileAtPath:safeModeMarker contents:[NSData data] attributes:nil];
+            return;
+        }
+
+        [fileManager createFileAtPath:launchMarker contents:[NSData data] attributes:nil];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            [[NSFileManager defaultManager] removeItemAtPath:launchMarker error:nil];
+        });
+
+        @try {
+            if (![SADCore isEligibleProcess]) {
+                [fileManager removeItemAtPath:launchMarker error:nil];
+                return;
+            }
+            %init(CMCCNoAdHooks);
+            [SADCore install];
+            [CMCCAdBlock install];
+        } @catch (NSException *exception) {
+            (void)exception;
+        }
     }
 }
