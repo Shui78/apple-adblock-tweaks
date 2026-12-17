@@ -882,17 +882,52 @@ static void SADPauseVideoLayer(UIView *view) {
                 (unsigned long)[UIApplication sharedApplication].windows.count,
                 (long)self.tickSkipCandidates,
                 self.adDetected);
-        CMCCLog(@"tick t=%.1f top=%@ windows=%lu skip=%ld ad=%d",
+        CMCCLog(@"tick t=%.1f top=%@ windows=%lu skip=%ld ad=%d wins=[%@]",
                 elapsed,
                 [self topViewControllerName],
                 (unsigned long)[UIApplication sharedApplication].windows.count,
                 (long)self.tickSkipCandidates,
-                self.adDetected);
+                self.adDetected,
+                SADWindowsDescription());
         self.nextSnapshot = elapsed + 2.0;
     }
 }
 
 #pragma mark 扫描
+
+static NSString *SADViewChainDescription(UIView *view) {
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    UIView *current = view;
+    NSInteger depth = 0;
+    while (current != nil && depth < 14) {
+        NSString *extra = @"";
+        if ([current isKindOfClass:[UIWindow class]]) {
+            UIWindow *window = (UIWindow *)current;
+            extra = [NSString stringWithFormat:@":winLevel=%.0f:root=%@",
+                     (double)window.windowLevel,
+                     NSStringFromClass(window.rootViewController.class)];
+        }
+        CGRect frame = current.frame;
+        [parts addObject:[NSString stringWithFormat:@"%@%@(%.0f,%.0f %.0fx%.0f)",
+                          NSStringFromClass(current.class), extra,
+                          (double)CGRectGetMinX(frame), (double)CGRectGetMinY(frame),
+                          (double)CGRectGetWidth(frame), (double)CGRectGetHeight(frame)]];
+        current = current.superview;
+        depth += 1;
+    }
+    return [parts componentsJoinedByString:@" <- "];
+}
+
+static NSString *SADWindowsDescription(void) {
+    NSMutableArray<NSString *> *parts = [NSMutableArray array];
+    for (UIWindow *window in [UIApplication sharedApplication].windows) {
+        [parts addObject:[NSString stringWithFormat:@"%@:L%.0f:h%d:root=%@",
+                          NSStringFromClass(window.class), (double)window.windowLevel,
+                          window.hidden ? 1 : 0,
+                          NSStringFromClass(window.rootViewController.class)]];
+    }
+    return [parts componentsJoinedByString:@","];
+}
 
 - (void)scanVisibleWindows {
     UIApplication *application = [UIApplication sharedApplication];
@@ -1018,6 +1053,8 @@ static void SADPauseVideoLayer(UIView *view) {
     NSString *text = quick;
 
     self.tickSkipCandidates += 1;
+    CMCCLog(@"skipview ctrl=%@ text=%@ chain=%@",
+            NSStringFromClass(control.class), text, SADViewChainDescription(control));
 
     BOOL insideAdContainer = SADViewIsInsideAdContainer(control, self.config);
     BOOL inSkipZone = [self isControlInSkipZone:control];
@@ -1055,6 +1092,8 @@ static void SADPauseVideoLayer(UIView *view) {
         UILabel *label = (UILabel *)view;
         if (SADIsSkipText(label.text) && ![self.clickedControls containsObject:view]) {
             self.tickSkipCandidates += 1;
+            CMCCLog(@"skipview label=%@ text=%@ chain=%@",
+                    NSStringFromClass(view.class), label.text, SADViewChainDescription(view));
             [self.clickedControls addObject:view];
             self.clickCount += 1;
             SADDiag(@"gesture tap %@ text=%@", NSStringFromClass(view.class), label.text);
@@ -1082,6 +1121,8 @@ static void SADPauseVideoLayer(UIView *view) {
     }
 
     self.tickSkipCandidates += 1;
+    CMCCLog(@"skipview a11y=%@ label=%@ chain=%@",
+            NSStringFromClass(view.class), view.accessibilityLabel, SADViewChainDescription(view));
     [self.clickedControls addObject:view];
     self.clickCount += 1;
 

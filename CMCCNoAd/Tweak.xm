@@ -285,7 +285,7 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
         NSString *reportPath = [[logPathObj stringByDeletingLastPathComponent]
             stringByAppendingPathComponent:@"CMCCNoAd-urls.txt"];
         CMCCLogInstallCrashHandlers();
-        CMCCLog(@"==== CMCCNoAd v1.6.2-debug ctor pid=%d bundle=%@ home=%s previousCrashed=%d ====",
+        CMCCLog(@"==== CMCCNoAd v1.6.3-debug ctor pid=%d bundle=%@ home=%s previousCrashed=%d ====",
                 getpid(), [NSBundle mainBundle].bundleIdentifier, home, previousCrashed);
 
         // 无论如何都尝试读取上一次的崩溃日志（上次崩溃可能发生在更早一次启动里）
@@ -360,7 +360,7 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
                 CMCCLog(@"after 2s: seen=%ld blocked=%ld",
                         (long)[CMCCAdBlock seenCount], (long)[CMCCAdBlock blockedCount]);
                 NSString *status = [NSString stringWithFormat:
-                    @"CMCCNoAd 1.6.2 调试版已注入\n网络层: 见到 %ld 个请求 / 拦截 %ld 个\n控制器层: %@",
+                    @"CMCCNoAd 1.6.3 调试版已注入\n网络层: 见到 %ld 个请求 / 拦截 %ld 个\n控制器层: %@",
                     (long)[CMCCAdBlock seenCount],
                     (long)[CMCCAdBlock blockedCount],
                     [SADCore shared].config.blockControllers ? @"开" : @"关"];
@@ -375,7 +375,7 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
                 NSString *rawLog = CMCCLogReadFile(logPathObj);
                 NSMutableArray<NSString *> *kept = [NSMutableArray array];
                 NSArray<NSString *> *needles = @[@"appear", @"shouldBlock", @"hide", @"dismiss",
-                                                 @"tick", @"skip", @" top=", @"windows=", @"scan "];
+                                                 @"tick", @"skip", @" top=", @"windows=", @"scan ", @"wins=", @"monitor "];
                 for (NSString *line in [rawLog componentsSeparatedByString:@"\n"]) {
                     for (NSString *needle in needles) {
                         if ([line containsString:needle]) {
@@ -394,7 +394,7 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
                 [UIPasteboard generalPasteboard].string = combined;
                 CMCCLog(@"diagnostic copied to pasteboard (%lu chars)", (unsigned long)combined.length);
                 NSString *banner = [NSString stringWithFormat:
-                    @"CMCCNoAd 1.6.2\n诊断日志已复制到剪贴板\n见到 %ld 个请求 / 拦截 %ld 个\n切到微信长按粘贴发我",
+                    @"CMCCNoAd 1.6.3\n诊断日志已复制到剪贴板\n见到 %ld 个请求 / 拦截 %ld 个\n切到微信长按粘贴发我",
                     (long)[CMCCAdBlock seenCount], (long)[CMCCAdBlock blockedCount]];
                 [SADCore showDebugBanner:banner];
             });
