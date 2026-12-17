@@ -9,6 +9,7 @@
 #import <UIKit/UIKit.h>
 #import <CoreMotion/CoreMotion.h>
 #import <StoreKit/StoreKit.h>
+#import <WebKit/WebKit.h>
 #import "SADCore.h"
 #import "CMCCAdBlock.h"
 #import "CMCCLog.h"
@@ -167,6 +168,49 @@ completionHandler:(void (^)(BOOL success))completion {
 
 %end
 
+%hook WKWebView
+
+- (WKNavigation *)loadRequest:(NSURLRequest *)request {
+    @try {
+        CMCCLog(@"wkwebview load %@", request.URL.absoluteString);
+        if ([CMCCAdBlock shouldBlockURL:request.URL]) {
+            CMCCLog(@"wkwebview BLOCK %@", request.URL.absoluteString);
+            return nil;
+        }
+    } @catch (NSException *exception) {
+        (void)exception;
+    }
+    return %orig;
+}
+
+- (WKNavigation *)loadHTMLString:(NSString *)string baseURL:(NSURL *)baseURL {
+    @try {
+        CMCCLog(@"wkwebview loadHTML base=%@ len=%lu", baseURL.absoluteString, (unsigned long)string.length);
+    } @catch (NSException *exception) {
+        (void)exception;
+    }
+    return %orig;
+}
+
+%end
+
+%hook UIWebView
+
+- (void)loadRequest:(NSURLRequest *)request {
+    @try {
+        CMCCLog(@"uiwebview load %@", request.URL.absoluteString);
+        if ([CMCCAdBlock shouldBlockURL:request.URL]) {
+            CMCCLog(@"uiwebview BLOCK %@", request.URL.absoluteString);
+            return;
+        }
+    } @catch (NSException *exception) {
+        (void)exception;
+    }
+    %orig;
+}
+
+%end
+
 %hook UIAccelerometer
 
 - (void)setDelegate:(id<UIAccelerometerDelegate>)delegate {
@@ -238,7 +282,7 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
 
         CMCCLogBegin([NSString stringWithUTF8String:logPath]);
         CMCCLogInstallCrashHandlers();
-        CMCCLog(@"==== CMCCNoAd v1.5.1-debug ctor pid=%d bundle=%@ home=%s previousCrashed=%d ====",
+        CMCCLog(@"==== CMCCNoAd v1.6.0-debug ctor pid=%d bundle=%@ home=%s previousCrashed=%d ====",
                 getpid(), [NSBundle mainBundle].bundleIdentifier, home, previousCrashed);
 
         // 无论如何都尝试读取上一次的崩溃日志（上次崩溃可能发生在更早一次启动里）
@@ -313,11 +357,22 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
                 CMCCLog(@"after 2s: seen=%ld blocked=%ld",
                         (long)[CMCCAdBlock seenCount], (long)[CMCCAdBlock blockedCount]);
                 NSString *status = [NSString stringWithFormat:
-                    @"CMCCNoAd 1.5.1 调试版已注入\n网络层: 见到 %ld 个请求 / 拦截 %ld 个\n控制器层: %@",
+                    @"CMCCNoAd 1.6.0 调试版已注入\n网络层: 见到 %ld 个请求 / 拦截 %ld 个\n控制器层: %@",
                     (long)[CMCCAdBlock seenCount],
                     (long)[CMCCAdBlock blockedCount],
                     [SADCore shared].config.blockControllers ? @"开" : @"关"];
                 [SADCore showDebugBanner:status];
+            });
+
+            // 8 秒后弹出网络诊断框：把所有经过 NSURLProtocol 的 URL 交给用户复制反馈
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                NSString *report = [CMCCAdBlock diagnosticText];
+                CMCCLog(@"8s diagnostic:\n%@", report);
+                NSString *preview = report.length > 900
+                    ? [[report substringToIndex:900] stringByAppendingString:@"\n…（完整内容点“复制日志”）"]
+                    : report;
+                CMCCLogShowNotice(@"CMCCNoAd 1.6.0 网络诊断", preview, report);
             });
         } @catch (NSException *exception) {
             CMCCLog(@"ctor exception %@: %@", exception.name, exception.reason);

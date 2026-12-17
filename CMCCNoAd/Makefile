@@ -9,6 +9,6 @@ TWEAK_NAME = CMCCNoAd
 
 CMCCNoAd_FILES = Tweak.xm SADCore.m CMCCAdBlock.m CMCCLog.m CMCCSubstrateShim.m
 CMCCNoAd_CFLAGS = -fobjc-arc -Wall -Wno-unused-function -Wno-unused-parameter -Wno-deprecated-declarations
-CMCCNoAd_FRAMEWORKS = UIKit Foundation QuartzCore CoreMotion StoreKit
+CMCCNoAd_FRAMEWORKS = UIKit Foundation QuartzCore CoreMotion StoreKit WebKit
 
 include $(THEOS_MAKE_PATH)/tweak.mk

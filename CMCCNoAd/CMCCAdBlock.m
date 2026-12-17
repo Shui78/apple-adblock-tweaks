@@ -18,6 +18,8 @@ static NSString *const kCMCCProtocolHandledKey = @"CMCCNoAdHandled";
 static NSInteger CMCCSeenRequestCount = 0;
 static NSInteger CMCCBlockedRequestCount = 0;
 static NSMutableDictionary<NSString *, NSNumber *> *CMCCSeenURLs = nil;
+static NSMutableDictionary<NSString *, NSNumber *> *CMCCAllURLs = nil;
+static NSInteger CMCC10086URLCount = 0;
 
 @interface CMCCAdBlockURLProtocol : NSURLProtocol
 @end
@@ -162,6 +164,28 @@ static BOOL CMCCReadBoolPreference(NSString *key, BOOL fallback) {
     }
 }
 
++ (NSString *)diagnosticText {
+    @synchronized (self) {
+        NSMutableString *text = [NSMutableString stringWithFormat:
+            @"CMCCNoAd 1.6.0 网络诊断\nNSURLProtocol 共见到 %ld 个请求，拦截 %ld 个；其中 10086 域名 %ld 个。\n以下为全部被 NSURLProtocol 看到的 URL（[B]=已拦截）：\n",
+            (long)CMCCSeenRequestCount, (long)CMCCBlockedRequestCount, (long)CMCC10086URLCount];
+        NSInteger index = 0;
+        for (NSString *urlString in CMCCAllURLs) {
+            BOOL blocked = CMCCAllURLs[urlString].boolValue;
+            index += 1;
+            if (index > 120) {
+                [text appendFormat:@"……还有 %ld 条省略\n", (long)(CMCCAllURLs.count - 120)];
+                break;
+            }
+            NSString *shortURL = urlString.length > 220
+                ? [[urlString substringToIndex:220] stringByAppendingString:@"…"]
+                : urlString;
+            [text appendFormat:@"%@%@\n", blocked ? @"[B] " : @"", shortURL];
+        }
+        return text;
+    }
+}
+
 + (void)install {
     [NSURLProtocol registerClass:[CMCCAdBlockURLProtocol class]];
     CMCCLog(@"network block installed, enabled=%d", [self isNetworkBlockEnabled]);
@@ -186,13 +210,24 @@ static BOOL CMCCReadBoolPreference(NSString *key, BOOL fallback) {
         if (blocked) {
             CMCCBlockedRequestCount += 1;
         }
+        if (interesting) {
+            CMCC10086URLCount += 1;
+        }
         if (interesting && urlString.length > 0 && CMCCSeenURLs.count < 300) {
             if (CMCCSeenURLs == nil) {
                 CMCCSeenURLs = [NSMutableDictionary dictionary];
             }
             if (CMCCSeenURLs[urlString] == nil) {
                 CMCCSeenURLs[urlString] = @(blocked);
-                CMCCLog(@"seen %@%@", blocked ? @"[BLOCK] " : @"", urlString);
+            }
+        }
+        if (urlString.length > 0 && CMCCAllURLs.count < 300) {
+            if (CMCCAllURLs == nil) {
+                CMCCAllURLs = [NSMutableDictionary dictionary];
+            }
+            if (CMCCAllURLs[urlString] == nil) {
+                CMCCAllURLs[urlString] = @(blocked);
+                CMCCLog(@"req %@%@", blocked ? @"[BLOCK] " : @"", urlString);
             }
         }
     }

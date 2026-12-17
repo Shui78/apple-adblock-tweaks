@@ -20,6 +20,9 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSInteger)blockedCount;
 + (NSString *)recentURLsText;
 
+/// 调试诊断：全部被 NSURLProtocol 看到的 URL（含域名/拦截标记）。
++ (NSString *)diagnosticText;
+
 @end
 
 NS_ASSUME_NONNULL_END
