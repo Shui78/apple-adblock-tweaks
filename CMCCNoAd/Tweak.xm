@@ -270,33 +270,35 @@ completionHandler:(void (^)(BOOL success))completion {
         self.alpha = 0.0;
         self.userInteractionEnabled = NO;
         __weak typeof(self) weakSelf = self;
-        const double delays[] = {0.05, 0.25, 0.5, 0.9, 1.3};
-        for (int index = 0; index < 5; index++) {
+        __block BOOL skipSent = NO;
+        const double delays[] = {0.08, 0.2, 0.4, 0.8};
+        for (int index = 0; index < 4; index++) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delays[index] * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
+                if (skipSent) {
+                    return;
+                }
                 __strong typeof(weakSelf) strongSelf = weakSelf;
                 if (strongSelf == nil || strongSelf.superview == nil) {
                     return;
                 }
-                CMCCTryClickSkipInView(strongSelf);
+                if (CMCCTryClickSkipInView(strongSelf)) {
+                    skipSent = YES;
+                    CMCCLog(@"skip sent once, stop retrying");
+                }
             });
         }
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
+            if (skipSent) {
+                return;
+            }
             __strong typeof(weakSelf) strongSelf = weakSelf;
             if (strongSelf.superview != nil) {
-                // 跳过没生效时，把承载开屏的父容器一并隐藏，避免白屏等待倒计时
+                // 跳过按钮始终没点到时，把承载开屏的父容器一并隐藏，避免白屏等倒计时
                 CMCCLog(@"fallback: hide splash superview %@", NSStringFromClass(strongSelf.superview.class));
                 strongSelf.superview.hidden = YES;
                 strongSelf.superview.alpha = 0.0;
-            }
-        });
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.6 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (strongSelf.superview != nil) {
-                CMCCLog(@"CMCCStartContentView removeFromSuperview (fallback)");
-                [strongSelf removeFromSuperview];
             }
         });
     } @catch (NSException *exception) {
@@ -383,7 +385,7 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
         NSString *reportPath = [[logPathObj stringByDeletingLastPathComponent]
             stringByAppendingPathComponent:@"CMCCNoAd-urls.txt"];
         CMCCLogInstallCrashHandlers();
-        CMCCLog(@"==== CMCCNoAd v1.7.1-debug ctor pid=%d bundle=%@ home=%s previousCrashed=%d ====",
+        CMCCLog(@"==== CMCCNoAd v1.7.2-debug ctor pid=%d bundle=%@ home=%s previousCrashed=%d ====",
                 getpid(), [NSBundle mainBundle].bundleIdentifier, home, previousCrashed);
 
         // 无论如何都尝试读取上一次的崩溃日志（上次崩溃可能发生在更早一次启动里）
@@ -458,7 +460,7 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
                 CMCCLog(@"after 2s: seen=%ld blocked=%ld",
                         (long)[CMCCAdBlock seenCount], (long)[CMCCAdBlock blockedCount]);
                 NSString *status = [NSString stringWithFormat:
-                    @"CMCCNoAd 1.7.1 调试版已注入\n网络层: 见到 %ld 个请求 / 拦截 %ld 个\n控制器层: %@",
+                    @"CMCCNoAd 1.7.2 调试版已注入\n网络层: 见到 %ld 个请求 / 拦截 %ld 个\n控制器层: %@",
                     (long)[CMCCAdBlock seenCount],
                     (long)[CMCCAdBlock blockedCount],
                     [SADCore shared].config.blockControllers ? @"开" : @"关"];
@@ -492,7 +494,7 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
                 [UIPasteboard generalPasteboard].string = combined;
                 CMCCLog(@"diagnostic copied to pasteboard (%lu chars)", (unsigned long)combined.length);
                 NSString *banner = [NSString stringWithFormat:
-                    @"CMCCNoAd 1.7.1\n诊断日志已复制到剪贴板\n见到 %ld 个请求 / 拦截 %ld 个\n切到微信长按粘贴发我",
+                    @"CMCCNoAd 1.7.2\n诊断日志已复制到剪贴板\n见到 %ld 个请求 / 拦截 %ld 个\n切到微信长按粘贴发我",
                     (long)[CMCCAdBlock seenCount], (long)[CMCCAdBlock blockedCount]];
                 [SADCore showDebugBanner:banner];
             });
