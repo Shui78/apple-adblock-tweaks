@@ -1,0 +1,161 @@
+//
+//  CMCCAdBlock.m
+//  CMCCNoAd
+//
+//  网络层：通过 NSURLProtocol 拦截中国移动 App 的开屏广告接口，
+//  让请求直接以“网络取消”失败，App 拿不到广告素材后不会展示开屏广告。
+//  接口清单参考公开规则：
+//    - zirawell/R-Store: 中国移动 10086.sgmodule
+//    - deezertidal/shadowrocket-rules: modules/startingad.module
+//
+
+#import "CMCCAdBlock.h"
+
+static NSString *const kCMCCPreferencesDomain = @"com.shui78.cmccnoad";
+static NSString *const kCMCCProtocolHandledKey = @"CMCCNoAdHandled";
+
+@interface CMCCAdBlockURLProtocol : NSURLProtocol
+@end
+
+static BOOL CMCCReadBoolPreference(NSString *key, BOOL fallback) {
+    NSDictionary *preferences = nil;
+
+    CFPropertyListRef copied = CFPreferencesCopyMultiple(
+        NULL, (__bridge CFStringRef)kCMCCPreferencesDomain,
+        kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    if (copied) {
+        if (CFGetTypeID(copied) == CFDictionaryGetTypeID()) {
+            preferences = (__bridge_transfer NSDictionary *)copied;
+        } else {
+            CFRelease(copied);
+        }
+    }
+
+    if (preferences.count == 0) {
+        NSString *path = [@"/var/mobile/Library/Preferences"
+            stringByAppendingPathComponent:
+                [kCMCCPreferencesDomain stringByAppendingPathExtension:@"plist"]];
+        NSDictionary *filePreferences = [NSDictionary dictionaryWithContentsOfFile:path];
+        if ([filePreferences isKindOfClass:[NSDictionary class]]) {
+            preferences = filePreferences;
+        }
+    }
+
+    id value = [preferences isKindOfClass:[NSDictionary class]] ? preferences[key] : nil;
+    if ([value isKindOfClass:[NSNumber class]]) {
+        return [(NSNumber *)value boolValue];
+    }
+    if ([value isKindOfClass:[NSString class]]) {
+        NSString *lowercase = [(NSString *)value lowercaseString];
+        return [lowercase isEqualToString:@"1"] ||
+               [lowercase isEqualToString:@"true"] ||
+               [lowercase isEqualToString:@"yes"] ||
+               [lowercase isEqualToString:@"on"];
+    }
+    return fallback;
+}
+
+@implementation CMCCAdBlock
+
++ (BOOL)isNetworkBlockEnabled {
+    static BOOL enabled;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        enabled = CMCCReadBoolPreference(@"BlockNetworkAds", YES);
+    });
+    return enabled;
+}
+
++ (NSArray<NSString *> *)blockedHosts {
+    static NSArray<NSString *> *hosts;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        hosts = @[
+            @"app.10086.cn",
+            @"client.app.10086.cn",
+            @"client.app.coc.10086.cn",
+            @"m.sd.10086.cn",
+        ];
+    });
+    return hosts;
+}
+
++ (NSArray<NSString *> *)blockedPaths {
+    static NSArray<NSString *> *paths;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        paths = @[
+            // 开屏广告初始化 / 广告配置
+            @"/biz-orange/DN/init/startInit",
+            // 探索页广告列表
+            @"/biz-orange/DN/explorePage/getAdverList",
+            // 营销活动 / 推荐位
+            @"/biz-orange/DN/emotionMarket",
+            // 欢迎页（开屏）接口
+            @"/zapi/app_common/homeWelcome/welcome.do",
+        ];
+    });
+    return paths;
+}
+
++ (BOOL)shouldBlockURL:(NSURL *)url {
+    if (url == nil || ![self isNetworkBlockEnabled]) {
+        return NO;
+    }
+
+    NSString *scheme = url.scheme.lowercaseString;
+    if (![scheme isEqualToString:@"http"] && ![scheme isEqualToString:@"https"]) {
+        return NO;
+    }
+
+    NSString *host = url.host.lowercaseString;
+    if (host.length == 0 || ![[self blockedHosts] containsObject:host]) {
+        return NO;
+    }
+
+    NSString *path = url.path ?: @"";
+    for (NSString *blockedPath in [self blockedPaths]) {
+        if ([path hasPrefix:blockedPath]) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
++ (void)install {
+    [NSURLProtocol registerClass:[CMCCAdBlockURLProtocol class]];
+}
+
+@end
+
+@implementation CMCCAdBlockURLProtocol
+
++ (BOOL)canInitWithRequest:(NSURLRequest *)request {
+    if ([NSURLProtocol propertyForKey:kCMCCProtocolHandledKey inRequest:request] != nil) {
+        return NO;
+    }
+    return [CMCCAdBlock shouldBlockURL:request.URL];
+}
+
++ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request {
+    return request;
+}
+
+- (void)startLoading {
+    NSMutableURLRequest *markedRequest = [self.request mutableCopy];
+    [NSURLProtocol setProperty:@YES forKey:kCMCCProtocolHandledKey inRequest:markedRequest];
+
+    NSDictionary *userInfo = @{
+        NSLocalizedDescriptionKey: @"Blocked by CMCCNoAd",
+        NSURLErrorFailingURLErrorKey: self.request.URL ?: [NSURL URLWithString:@"about:blank"],
+    };
+    NSError *error = [NSError errorWithDomain:NSURLErrorDomain
+                                         code:NSURLErrorCancelled
+                                     userInfo:userInfo];
+    [self.client URLProtocol:self didFailWithError:error];
+}
+
+- (void)stopLoading {
+}
+
+@end

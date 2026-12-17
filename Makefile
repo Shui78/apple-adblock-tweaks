@@ -1,18 +1,14 @@
-# Theos 编译配置
-# 默认按 rootless（iOS 15+ 无根越狱，如 Dopamine / palera1n）方式打包
-# 如需 rootful（checkra1n / unc0ver 等有根越狱），编译时不要传 THEOS_PACKAGE_SCHEME
-THEOS_PACKAGE_SCHEME ?= rootless
+# 便捷入口：在仓库根目录执行 make package 即可编译 CMCCNoAd
+# 默认 rootless；编译 rootful 请执行：make package SCHEME=
 
-TARGET := iphone:clang:latest:15.0
-ARCHS = arm64 arm64e
-INSTALL_TARGET_PROCESSES = AppStore
+SCHEME ?= rootless
 
-include $(THEOS)/makefiles/common.mk
+.PHONY: all package clean
 
-TWEAK_NAME = AdBlockTweaks
+all: package
 
-AdBlockTweaks_FILES = Tweak.x
-AdBlockTweaks_CFLAGS = -fobjc-arc
-AdBlockTweaks_FRAMEWORKS = Foundation UIKit
+package:
+	$(MAKE) -C CMCCNoAd package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=$(SCHEME)
 
-include $(THEOS_MAKE_PATH)/tweak.mk
+clean:
+	$(MAKE) -C CMCCNoAd clean

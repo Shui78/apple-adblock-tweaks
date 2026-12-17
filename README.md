@@ -1,62 +1,71 @@
 # apple-adblock-tweaks
 
-苹果软件去广告插件（Theos Tweak）编译仓库。
+苹果软件去广告插件（Theos Tweak）仓库，按插件分目录管理，根目录用 Theos aggregate 统一编译。
 
-本仓库提供一套可直接编译的 iOS Tweak 模板，并内置 GitHub Actions 云端编译流程：推送代码后自动打包 `.deb`，无需本地配置 Theos 环境。
+## 插件列表
 
-## 目录结构
+| 目录 | 插件 | 包名 | 目标 App | 说明 |
+| --- | --- | --- | --- | --- |
+| `CMCCNoAd/` | 中国移动去开屏广告 | `com.shui78.cmccnoad` | 中国移动（手机营业厅）`cn.10086.app` | 拦截开屏广告接口 + 自动跳过开屏 + 防摇一摇跳转 |
 
-```
-.
-├── .github/workflows/build.yml   # GitHub Actions 编译流程
-├── Makefile                      # Theos 编译配置
-├── control                       # deb 包信息（名称 / 版本 / 依赖）
-├── Tweak.x                       # 插件源码（Logos / Objective-C++）
-└── AdBlockTweaks.plist           # 注入目标 App 的 Bundle ID 过滤器
-```
+## CMCCNoAd：中国移动去开屏广告
 
-## 云端编译（推荐）
+针对中国移动（手机营业厅）App 的三层去广告方案：
 
-1. 修改 `Tweak.x` 和 `AdBlockTweaks.plist` 后推送到 `main` 分支
-2. 打开仓库的 **Actions** → **Build Tweak** → 等待构建完成
-3. 在构建记录页面底部的 **Artifacts** 下载 `AdBlockTweaks-rootless.zip`
-4. 解压得到 `.deb` 安装包
+1. **网络层**：通过 `NSURLProtocol` 拦截开屏广告接口，让请求直接失败，App 拿不到广告素材：
+   - `/biz-orange/DN/init/startInit`
+   - `/biz-orange/DN/explorePage/getAdverList`
+   - `/biz-orange/DN/emotionMarket`
+   - `/zapi/app_common/homeWelcome/welcome.do`（`m.sd.10086.cn`）
+2. **控制器层**：Hook `UIViewController`，识别开屏广告控制器后立即关闭
+3. **交互层**：启动后 12 秒内自动点击「跳过 / Skip」、把占屏大图/视频设为透明、禁用摇一摇（加速度计/陀螺仪）并拦截广告跳转
 
-也可以手动触发：**Actions** → **Build Tweak** → **Run workflow**。
+### 安装
 
-## 本地编译
+从 Releases 下载对应架构的 `.deb`，用 Filza / Sileo / Zebra 安装后重启 App 即可：
 
-先安装 [Theos](https://github.com/theos/theos)（macOS 需安装 `ldid`）：
+| 越狱环境 | 选择文件 |
+| --- | --- |
+| rootless（Dopamine、palera1n rootless，存在 `/var/jb`） | `*_iphoneos-arm64.deb` |
+| rootful（unc0ver、Taurine、checkra1n） | `*_iphoneos-arm.deb` |
+
+### 配置（可选）
+
+配置文件路径：`/var/mobile/Library/Preferences/com.shui78.cmccnoad.plist`
 
 ```bash
-# macOS
-brew install ldid xz
-export THEOS=~/theos
-git clone --recursive https://github.com/theos/theos.git $THEOS
-git clone --depth 1 https://github.com/theos/sdks.git $THEOS/sdks
+# 关闭网络层拦截（只保留 UI 层跳过）
+defaults write com.shui78.cmccnoad BlockNetworkAds -bool false
 
-# 编译 rootless 包（iOS 15+，Dopamine / palera1n）
+# 关闭整个插件
+defaults write com.shui78.cmccnoad Enabled -bool false
+
+# 打开调试日志
+defaults write com.shui78.cmccnoad VerboseLog -bool true
+```
+
+完整键位：`Enabled`、`AutoSkip`、`BlockControllers`、`MaskAdContent`、`HotStart`、`BlockShake`、`BlockAdJump`、`BlockNetworkAds`、`LaunchWindow`、`ExtraKeywords`、`DisabledBundles`、`EnabledBundles`。修改后需彻底杀掉 App 重新打开。
+
+### 本地编译
+
+```bash
+# 安装 Theos 后（macOS / Linux）
+export THEOS=~/theos
+
+# rootless（默认）
 make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
 
-# 编译 rootful 包（checkra1n / unc0ver 等有根越狱）
-unset THEOS_PACKAGE_SCHEME
+# rootful
 make package FINALPACKAGE=1
 ```
 
-产物位于 `packages/` 目录。
+产物位于 `CMCCNoAd/packages/`。
 
-## 适配其他 App
+## 致谢与许可
 
-1. 用 `frida-ps -U`、`otool -l` 或 Filza 查看目标 App 的 Bundle ID
-2. 把 Bundle ID 加入 `AdBlockTweaks.plist` 的 `Bundles` 数组
-3. 在 `Tweak.x` 的 `%hook` 中添加对应的去广告逻辑（可参考目标 App 的类名与方法名）
-
-## 安装
-
-- **rootless**：使用 TrollStore、Sileo、Zebra、Filza 安装 `.deb`
-- **rootful**：使用 Sileo、Zebra、Filza 安装 `.deb`
-- 安装后重启目标 App 生效
+- UI 层跳过逻辑基于 [darenni86-svg/SplashAdKiller](https://github.com/darenni86-svg/SplashAdKiller)（MIT），许可证见 `LICENSES/SplashAdKiller-LICENSE`
+- 网络层接口清单参考 [zirawell/R-Store](https://github.com/zirawell/R-Store) 与 [deezertidal/shadowrocket-rules](https://github.com/deezertidal/shadowrocket-rules) 的公开规则
 
 ## 免责声明
 
-本项目仅用于学习与个人研究，请勿用于商业用途。使用本插件产生的任何风险由使用者自行承担。
+本项目仅用于学习与个人研究，请勿用于商业用途。使用本插件可能违反目标 App 的服务条款，风险由使用者自行承担。
