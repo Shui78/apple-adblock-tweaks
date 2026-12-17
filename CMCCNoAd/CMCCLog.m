@@ -29,7 +29,7 @@ void CMCCLogBegin(NSString *logPath) {
     CMCCLogFD = -1;
     CMCCLogStartTime = CMCCTimeNow();
     if (logPath.length > 0) {
-        CMCCLogFile = fopen(logPath.fileSystemRepresentation, "w");
+        CMCCLogFile = fopen(logPath.fileSystemRepresentation, "a");
         if (CMCCLogFile != NULL) {
             CMCCLogFD = fileno(CMCCLogFile);
             setvbuf(CMCCLogFile, NULL, _IONBF, 0);
@@ -107,63 +107,76 @@ void CMCCLogInstallCrashHandlers(void) {
 
 #pragma mark - 日志弹窗
 
-void CMCCLogShowAlert(NSString *title, NSString *detail) {
-    if (detail.length == 0) {
-        detail = @"（没有读取到日志内容）";
-    }
-    NSString *fullLog = detail;
-    // 复制到剪贴板，用户直接粘贴发送即可
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (fullLog.length > 0) {
-            UIPasteboard *pasteboard = [UIPasteboard generalPasteboard];
-            pasteboard.string = fullLog;
-            CMCCLog(@"previous log copied to pasteboard (%lu chars)", (unsigned long)fullLog.length);
+static UIViewController *CMCCTopViewController(void) {
+    UIApplication *application = [UIApplication sharedApplication];
+    UIWindow *window = nil;
+    for (UIWindow *candidate in application.windows) {
+        if (candidate.isKeyWindow) {
+            window = candidate;
+            break;
         }
-    });
+    }
+    if (window == nil) {
+        window = application.windows.firstObject;
+    }
+    UIViewController *top = window.rootViewController;
+    NSInteger depth = 0;
+    while (top.presentedViewController != nil && depth < 6) {
+        top = top.presentedViewController;
+        depth++;
+    }
+    return top;
+}
+
+static void CMCCPresentAlert(NSString *title,
+                             NSString *message,
+                             NSString *copyText,
+                             BOOL autoCopy) {
+    if (autoCopy && copyText.length > 0) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [UIPasteboard generalPasteboard].string = copyText;
+            CMCCLog(@"log copied to pasteboard (%lu chars)", (unsigned long)copyText.length);
+        });
+    }
 
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
-        UIApplication *application = [UIApplication sharedApplication];
-        UIWindow *window = nil;
-        for (UIWindow *candidate in application.windows) {
-            if (candidate.isKeyWindow) {
-                window = candidate;
-                break;
-            }
-        }
-        if (window == nil) {
-            window = application.windows.firstObject;
-        }
-        UIViewController *top = window.rootViewController;
-        NSInteger depth = 0;
-        while (top.presentedViewController != nil && depth < 5) {
-            top = top.presentedViewController;
-            depth++;
-        }
+        UIViewController *top = CMCCTopViewController();
         if (top == nil) {
             CMCCLog(@"cannot show alert: no top view controller");
             return;
         }
-
-        NSString *tail = detail;
-        if (tail.length > 1500) {
-            tail = [tail substringFromIndex:tail.length - 1500];
-        }
-        NSString *message = [NSString stringWithFormat:
-            @"日志已复制到剪贴板，直接粘贴发送即可。\n\n（末尾日志）\n%@", tail];
-
         UIAlertController *alert =
             [UIAlertController alertControllerWithTitle:title
                                                 message:message
                                          preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"再复制一次"
-                                                  style:UIAlertActionStyleDefault
-                                                handler:^(__unused UIAlertAction *action) {
-            [UIPasteboard generalPasteboard].string = fullLog;
-        }]];
+        if (copyText.length > 0) {
+            [alert addAction:[UIAlertAction actionWithTitle:@"复制日志"
+                                                      style:UIAlertActionStyleDefault
+                                                    handler:^(__unused UIAlertAction *action) {
+                [UIPasteboard generalPasteboard].string = copyText;
+            }]];
+        }
         [alert addAction:[UIAlertAction actionWithTitle:@"好"
                                                   style:UIAlertActionStyleCancel
                                                 handler:nil]];
         [top presentViewController:alert animated:YES completion:nil];
     });
+}
+
+void CMCCLogShowAlert(NSString *title, NSString *detail) {
+    if (detail.length == 0) {
+        detail = @"（没有读取到日志内容；可能插件在写入日志前就已被系统终止）";
+    }
+    NSString *tail = detail;
+    if (tail.length > 1500) {
+        tail = [tail substringFromIndex:tail.length - 1500];
+    }
+    NSString *message = [NSString stringWithFormat:
+        @"日志已复制到剪贴板，直接粘贴发送即可。\n\n（末尾日志）\n%@", tail];
+    CMCCPresentAlert(title, message, detail, YES);
+}
+
+void CMCCLogShowNotice(NSString *title, NSString *message, NSString *copyText) {
+    CMCCPresentAlert(title, message, copyText, NO);
 }

@@ -49,6 +49,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// 在 viewWillAppear 阶段把广告控制器视图直接隐藏，确保首帧不可见。
 + (void)hideBlockedViewController:(nullable UIViewController *)viewController;
 
+/// 调试版顶部横幅提示（不阻塞交互）。
++ (void)showDebugBanner:(NSString *)text;
+
 + (BOOL)shouldBlockMotion;
 + (BOOL)shouldBlockAdJump;
 + (void)noteAdDetected;

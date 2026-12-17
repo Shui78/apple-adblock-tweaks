@@ -15,6 +15,10 @@
 static NSString *const kCMCCPreferencesDomain = @"com.shui78.cmccnoad";
 static NSString *const kCMCCProtocolHandledKey = @"CMCCNoAdHandled";
 
+static NSInteger CMCCSeenRequestCount = 0;
+static NSInteger CMCCBlockedRequestCount = 0;
+static NSMutableDictionary<NSString *, NSNumber *> *CMCCSeenURLs = nil;
+
 @interface CMCCAdBlockURLProtocol : NSURLProtocol
 @end
 
@@ -123,7 +127,39 @@ static BOOL CMCCReadBoolPreference(NSString *key, BOOL fallback) {
             return YES;
         }
     }
+    // 开屏广告 SDK 服务器整段拦截（该子域只用于广告 SDK）
+    if ([host isEqualToString:@"h.app.coc.10086.cn"] &&
+        [path hasPrefix:@"/ngpsie/psieappaiddsdkserver/"]) {
+        return YES;
+    }
     return NO;
+}
+
++ (NSInteger)seenCount {
+    @synchronized (self) {
+        return CMCCSeenRequestCount;
+    }
+}
+
++ (NSInteger)blockedCount {
+    @synchronized (self) {
+        return CMCCBlockedRequestCount;
+    }
+}
+
++ (NSString *)recentURLsText {
+    @synchronized (self) {
+        if (CMCCSeenURLs.count == 0) {
+            return @"（没有捕获到 10086 域名的 NSURLProtocol 请求）";
+        }
+        NSMutableArray<NSString *> *lines = [NSMutableArray array];
+        for (NSString *urlString in CMCCSeenURLs) {
+            BOOL blocked = CMCCSeenURLs[urlString].boolValue;
+            [lines addObject:[NSString stringWithFormat:@"%@%@",
+                              blocked ? @"[BLOCK] " : @"", urlString]];
+        }
+        return [lines componentsJoinedByString:@"\n"];
+    }
 }
 
 + (void)install {
@@ -139,9 +175,29 @@ static BOOL CMCCReadBoolPreference(NSString *key, BOOL fallback) {
     if ([NSURLProtocol propertyForKey:kCMCCProtocolHandledKey inRequest:request] != nil) {
         return NO;
     }
-    BOOL blocked = [CMCCAdBlock shouldBlockURL:request.URL];
+    NSURL *url = request.URL;
+    BOOL blocked = [CMCCAdBlock shouldBlockURL:url];
+    NSString *urlString = url.absoluteString;
+    NSString *host = url.host.lowercaseString;
+    BOOL interesting = (host.length > 0 && [host containsString:@"10086"]);
+
+    @synchronized (CMCCAdBlock.class) {
+        CMCCSeenRequestCount += 1;
+        if (blocked) {
+            CMCCBlockedRequestCount += 1;
+        }
+        if (interesting && urlString.length > 0 && CMCCSeenURLs.count < 300) {
+            if (CMCCSeenURLs == nil) {
+                CMCCSeenURLs = [NSMutableDictionary dictionary];
+            }
+            if (CMCCSeenURLs[urlString] == nil) {
+                CMCCSeenURLs[urlString] = @(blocked);
+                CMCCLog(@"seen %@%@", blocked ? @"[BLOCK] " : @"", urlString);
+            }
+        }
+    }
     if (blocked) {
-        CMCCLog(@"block url %@", request.URL.absoluteString);
+        CMCCLog(@"block url %@", urlString);
     }
     return blocked;
 }

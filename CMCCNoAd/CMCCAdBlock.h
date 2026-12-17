@@ -15,6 +15,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// 判断某个 URL 是否命中中国移动开屏/推荐位广告接口。
 + (BOOL)shouldBlockURL:(nullable NSURL *)url;
 
+/// 调试统计：经过 NSURLProtocol 的请求总数 / 被拦截数 / 见过的 10086 域名请求。
++ (NSInteger)seenCount;
++ (NSInteger)blockedCount;
++ (NSString *)recentURLsText;
+
 @end
 
 NS_ASSUME_NONNULL_END

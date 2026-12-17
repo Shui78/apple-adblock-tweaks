@@ -78,3 +78,12 @@ make package SCHEME=
 ## 免责声明
 
 本项目仅用于学习与个人研究，请勿用于商业用途。使用本插件可能违反目标 App 的服务条款，风险由使用者自行承担。
+
+## 调试版排查说明（v1.5.0~debug）
+
+- 每次启动会把日志写入 App 沙盒 `Library/Caches/CMCCNoAd.log`（含纯 C 写入的 `ctor: enter (raw)` 首行，用于区分「dylib 没加载」和「加载后崩溃」）。
+- 启动约 2 秒后会弹出红色横幅「CMCCNoAd 1.5 调试版已注入」，并显示网络层统计（见到多少请求、拦截多少）。
+- 网络层会记录所有经过 `NSURLProtocol` 的 `10086` 域名请求（`seen ...`）；若日志里没有 `seen` 行但开屏还在，说明该 App 的请求不经过 `NSURLProtocol`（例如 WKWebView 或自研网络栈）。
+- 调试版不再沿用旧版的 `.CMCCNoAd.launch/.safemode` 标记，改为 `.CMCCNoAd2.*`，避免历史崩溃残留把插件卡在安全模式。
+- 若连续崩溃，再次打开会进入 10 分钟安全模式并弹窗显示上次日志（同时复制到剪贴板）。
+- 附带两个最小化探针 dylib（`CMCCProbeA.dylib` 纯 C 构造、`CMCCProbeB.dylib` Objective-C 构造），用于判断巨魔注入环境本身是否兼容。

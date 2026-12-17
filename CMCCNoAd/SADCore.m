@@ -786,6 +786,62 @@ static void SADPauseVideoLayer(UIView *view) {
     });
 }
 
++ (void)showDebugBanner:(NSString *)text {
+    if (text.length == 0) {
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIWindowScene *activeScene = nil;
+        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+            if ([scene isKindOfClass:[UIWindowScene class]] &&
+                scene.activationState == UISceneActivationStateForegroundActive) {
+                activeScene = (UIWindowScene *)scene;
+                break;
+            }
+        }
+        UIWindow *window = nil;
+        if (activeScene != nil) {
+            window = [[UIWindow alloc] initWithWindowScene:activeScene];
+        } else {
+            window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+        }
+        if (window == nil) {
+            return;
+        }
+        window.frame = [UIScreen mainScreen].bounds;
+        window.windowLevel = UIWindowLevelAlert + 1;
+        window.backgroundColor = [UIColor clearColor];
+
+        UIViewController *root = [[UIViewController alloc] init];
+        root.view.backgroundColor = [UIColor clearColor];
+        root.view.userInteractionEnabled = NO;
+        window.rootViewController = root;
+
+        UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(12, 54,
+                                                                   window.bounds.size.width - 24, 58)];
+        label.backgroundColor = [UIColor colorWithRed:0.85 green:0.10 blue:0.10 alpha:0.95];
+        label.textColor = [UIColor whiteColor];
+        label.font = [UIFont boldSystemFontOfSize:11];
+        label.textAlignment = NSTextAlignmentCenter;
+        label.numberOfLines = 4;
+        label.layer.cornerRadius = 8;
+        label.clipsToBounds = YES;
+        label.text = text;
+        [root.view addSubview:label];
+
+        window.hidden = NO;
+        SADBannerWindow = window;
+
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            window.hidden = YES;
+            if (SADBannerWindow == window) {
+                SADBannerWindow = nil;
+            }
+        });
+    });
+}
+
 - (void)handleTick {
     if (!self.config.enabled) {
         [self stopMonitoring];

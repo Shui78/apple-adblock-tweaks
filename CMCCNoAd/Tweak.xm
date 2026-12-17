@@ -17,6 +17,7 @@
 #include <limits.h>
 #include <sys/stat.h>
 #include <string.h>
+#include <fcntl.h>
 
 %group CMCCNoAdHooks
 
@@ -187,7 +188,7 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
 
 %ctor {
     @autoreleasepool {
-        // 日志与崩溃自保护。路径用 C 接口拼装，尽量保证任何阶段都能先落盘一行日志。
+        // ============ 极早期阶段：只用 C 接口落盘，保证任何阶段崩溃都有迹可循 ============
         const char *home = getenv("HOME");
         if (home == NULL) {
             home = "/var/mobile";
@@ -197,13 +198,21 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
         char crashLogPath[PATH_MAX];
         char launchMarker[PATH_MAX];
         char safeModeMarker[PATH_MAX];
+        char legacyLaunch[PATH_MAX];
+        char legacySafeMode[PATH_MAX];
         snprintf(cacheDir, sizeof(cacheDir), "%s/Library/Caches", home);
         mkdir(cacheDir, 0755);
         snprintf(logPath, sizeof(logPath), "%s/CMCCNoAd.log", cacheDir);
         snprintf(crashLogPath, sizeof(crashLogPath), "%s/CMCCNoAd-crash.log", cacheDir);
-        snprintf(launchMarker, sizeof(launchMarker), "%s/.CMCCNoAd.launch", cacheDir);
-        snprintf(safeModeMarker, sizeof(safeModeMarker), "%s/.CMCCNoAd.safemode", cacheDir);
+        snprintf(launchMarker, sizeof(launchMarker), "%s/.CMCCNoAd2.launch", cacheDir);
+        snprintf(safeModeMarker, sizeof(safeModeMarker), "%s/.CMCCNoAd2.safemode", cacheDir);
+        snprintf(legacyLaunch, sizeof(legacyLaunch), "%s/.CMCCNoAd.launch", cacheDir);
+        snprintf(legacySafeMode, sizeof(legacySafeMode), "%s/.CMCCNoAd.safemode", cacheDir);
         strlcpy(CMCCLaunchMarkerPath, launchMarker, sizeof(CMCCLaunchMarkerPath));
+
+        // 清理旧版本遗留的标记，避免被历史崩溃卡在安全模式里
+        unlink(legacyLaunch);
+        unlink(legacySafeMode);
 
         BOOL previousCrashed = CMCCPathExists(launchMarker);
         if (previousCrashed) {
@@ -212,23 +221,40 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
             rename(logPath, crashLogPath);
         }
 
+        // 截断本次日志并先写一行纯 C 日志（不依赖 Objective-C 运行时）
+        int earlyFD = open(logPath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (earlyFD >= 0) {
+            const char *banner = "ctor: enter (raw)\n";
+            ssize_t ignored = write(earlyFD, banner, strlen(banner));
+            (void)ignored;
+            close(earlyFD);
+        }
+
         CMCCLogBegin([NSString stringWithUTF8String:logPath]);
         CMCCLogInstallCrashHandlers();
-        CMCCLog(@"==== CMCCNoAd ctor pid=%d bundle=%@ home=%s previousCrashed=%d ====",
+        CMCCLog(@"==== CMCCNoAd v1.5.0-debug ctor pid=%d bundle=%@ home=%s previousCrashed=%d ====",
                 getpid(), [NSBundle mainBundle].bundleIdentifier, home, previousCrashed);
 
         NSString *previousLog = previousCrashed
             ? CMCCLogReadFile([NSString stringWithUTF8String:crashLogPath])
             : nil;
 
-        // 安全模式：30 分钟内不再注入，但每次启动都弹上次崩溃日志
+        // 安全模式：10 分钟内不再注入，避免反复闪退；每次启动都会弹提示
         struct stat safeInfo;
         if (stat(safeModeMarker, &safeInfo) == 0) {
             time_t now = time(NULL);
-            if (now - safeInfo.st_mtime < 1800) {
-                CMCCLog(@"safe mode active, skip injection");
-                if (previousLog.length > 0) {
-                    CMCCLogShowAlert(@"CMCCNoAd 上次启动崩溃日志（安全模式中）", previousLog);
+            if (now - safeInfo.st_mtime < 600) {
+                CMCCLog(@"safe mode active (remaining %lds), skip injection",
+                        (long)(600 - (now - safeInfo.st_mtime)));
+                NSString *message = previousLog.length > 0
+                    ? @"上次启动发生崩溃，当前处于安全模式（10 分钟内不注入插件），本次不会去广告。日志已复制到剪贴板，直接粘贴发给开发者；也可用 Filza 查看 App 沙盒 Library/Caches/CMCCNoAd.log。"
+                    : @"上次启动在插件写入日志前就退出了（多半是 dylib 加载阶段被系统拒绝，或 App 自身检测到注入）。当前处于安全模式，本次不会注入。请把这张截图发给开发者。";
+                CMCCLogShowAlert(@"CMCCNoAd 安全模式", previousLog.length > 0 ? previousLog : message);
+                if (previousLog.length == 0) {
+                    // 无日志时也把上述说明复制到剪贴板
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        [UIPasteboard generalPasteboard].string = message;
+                    });
                 }
                 return;
             }
@@ -240,14 +266,13 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
             if (fp != NULL) {
                 fclose(fp);
             }
-            CMCCLog(@"previous launch crashed within 5s, entering safe mode for 30 minutes");
-            if (previousLog.length > 0) {
-                CMCCLogShowAlert(@"CMCCNoAd 检测到上次启动异常退出", previousLog);
-            }
+            CMCCLog(@"previous launch crashed within 5s, entering safe mode for 10 minutes");
+            CMCCLogShowAlert(@"CMCCNoAd 检测到上次启动异常退出",
+                             previousLog.length > 0 ? previousLog
+                                 : @"没有读到上次的日志，说明崩溃发生在插件初始化之前。");
             return;
         }
 
-        // 没有崩溃记录，清掉过期的崩溃日志
         unlink(crashLogPath);
 
         FILE *markerFile = fopen(launchMarker, "w");
@@ -274,6 +299,19 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
             CMCCLog(@"step: CMCCAdBlock install");
             [CMCCAdBlock install];
             CMCCLog(@"step: ctor finished");
+
+            // 调试横幅：确认插件是否真的注入成功，并显示网络层统计
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                CMCCLog(@"after 2s: seen=%ld blocked=%ld",
+                        (long)[CMCCAdBlock seenCount], (long)[CMCCAdBlock blockedCount]);
+                NSString *status = [NSString stringWithFormat:
+                    @"CMCCNoAd 1.5 调试版已注入\n网络层: 见到 %ld 个请求 / 拦截 %ld 个\n控制器层: %@",
+                    (long)[CMCCAdBlock seenCount],
+                    (long)[CMCCAdBlock blockedCount],
+                    [SADCore shared].config.blockControllers ? @"开" : @"关"];
+                [SADCore showDebugBanner:status];
+            });
         } @catch (NSException *exception) {
             CMCCLog(@"ctor exception %@: %@", exception.name, exception.reason);
         }
