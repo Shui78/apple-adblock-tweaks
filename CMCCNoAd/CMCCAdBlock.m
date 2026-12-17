@@ -10,6 +10,7 @@
 //
 
 #import "CMCCAdBlock.h"
+#import "CMCCLog.h"
 
 static NSString *const kCMCCPreferencesDomain = @"com.shui78.cmccnoad";
 static NSString *const kCMCCProtocolHandledKey = @"CMCCNoAdHandled";
@@ -127,6 +128,7 @@ static BOOL CMCCReadBoolPreference(NSString *key, BOOL fallback) {
 
 + (void)install {
     [NSURLProtocol registerClass:[CMCCAdBlockURLProtocol class]];
+    CMCCLog(@"network block installed, enabled=%d", [self isNetworkBlockEnabled]);
 }
 
 @end
@@ -137,7 +139,11 @@ static BOOL CMCCReadBoolPreference(NSString *key, BOOL fallback) {
     if ([NSURLProtocol propertyForKey:kCMCCProtocolHandledKey inRequest:request] != nil) {
         return NO;
     }
-    return [CMCCAdBlock shouldBlockURL:request.URL];
+    BOOL blocked = [CMCCAdBlock shouldBlockURL:request.URL];
+    if (blocked) {
+        CMCCLog(@"block url %@", request.URL.absoluteString);
+    }
+    return blocked;
 }
 
 + (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request {

@@ -11,6 +11,12 @@
 #import <StoreKit/StoreKit.h>
 #import "SADCore.h"
 #import "CMCCAdBlock.h"
+#import "CMCCLog.h"
+#include <unistd.h>
+#include <stdlib.h>
+#include <limits.h>
+#include <sys/stat.h>
+#include <string.h>
 
 %group CMCCNoAdHooks
 
@@ -19,13 +25,25 @@
 - (void)viewWillAppear:(BOOL)animated {
     BOOL isAd = NO;
     @try {
+        static NSMutableSet<NSString *> *seenClasses;
+        static dispatch_once_t onceToken;
+        dispatch_once(&onceToken, ^{
+            seenClasses = [NSMutableSet set];
+        });
+        NSString *className = NSStringFromClass(self.class);
+        if (className.length > 0 && ![seenClasses containsObject:className]) {
+            [seenClasses addObject:className];
+            CMCCLog(@"appear %@", className);
+        }
+
         isAd = [SADCore shouldBlockViewController:self];
         if (isAd) {
+            CMCCLog(@"viewWillAppear matched ad VC %@", className);
             // 在首帧绘制前先把广告控制器隐藏，避免闪现
             [SADCore hideBlockedViewController:self];
         }
     } @catch (NSException *exception) {
-        (void)exception;
+        CMCCLog(@"viewWillAppear exception %@: %@", exception.name, exception.reason);
     }
     %orig;
     if (isAd) {
@@ -49,6 +67,11 @@
 - (void)presentViewController:(UIViewController *)viewControllerToPresent
                      animated:(BOOL)flag
                    completion:(void (^)(void))completion {
+    @try {
+        CMCCLog(@"present %@ flag=%d", NSStringFromClass(viewControllerToPresent.class), flag);
+    } @catch (NSException *exception) {
+        (void)exception;
+    }
     if ([SADCore shouldBlockPresentation:viewControllerToPresent]) {
         if (completion) {
             completion();
@@ -156,61 +179,103 @@ completionHandler:(void (^)(BOOL success))completion {
 
 %end
 
+static BOOL CMCCPathExists(const char *path) {
+    return path != NULL && access(path, F_OK) == 0;
+}
+
+static char CMCCLaunchMarkerPath[PATH_MAX];
+
 %ctor {
     @autoreleasepool {
-        // 崩溃自保护：
-        // 1) 注入前写入 launch 标记，稳定运行 3 秒后删除；
-        // 2) 若下次启动时标记仍在，说明上次注入后 3 秒内发生了崩溃；
-        // 3) 此时进入安全模式：30 分钟内不再注入任何 Hook，保证 App 能正常打开。
-        NSFileManager *fileManager = [NSFileManager defaultManager];
-        NSString *cacheDirectory = [NSHomeDirectory()
-            stringByAppendingPathComponent:@"Library/Caches"];
-        [fileManager createDirectoryAtPath:cacheDirectory
-               withIntermediateDirectories:YES
-                                attributes:nil
-                                     error:nil];
-        NSString *launchMarker = [cacheDirectory stringByAppendingPathComponent:@".CMCCNoAd.launch"];
-        NSString *safeModeMarker = [cacheDirectory stringByAppendingPathComponent:@".CMCCNoAd.safemode"];
-
-        NSDate *safeModeUntil = nil;
-        if ([fileManager fileExistsAtPath:safeModeMarker]) {
-            NSDictionary *attributes = [fileManager attributesOfItemAtPath:safeModeMarker error:nil];
-            NSDate *started = attributes[NSFileModificationDate];
-            if (started != nil) {
-                safeModeUntil = [started dateByAddingTimeInterval:1800.0];
-            }
-            if (safeModeUntil == nil || [safeModeUntil timeIntervalSinceNow] <= 0) {
-                [fileManager removeItemAtPath:safeModeMarker error:nil];
-            }
+        // 日志与崩溃自保护。路径用 C 接口拼装，尽量保证任何阶段都能先落盘一行日志。
+        const char *home = getenv("HOME");
+        if (home == NULL) {
+            home = "/var/mobile";
         }
-        if (safeModeUntil != nil && [safeModeUntil timeIntervalSinceNow] > 0) {
-            [fileManager removeItemAtPath:launchMarker error:nil];
+        char cacheDir[PATH_MAX];
+        char logPath[PATH_MAX];
+        char crashLogPath[PATH_MAX];
+        char launchMarker[PATH_MAX];
+        char safeModeMarker[PATH_MAX];
+        snprintf(cacheDir, sizeof(cacheDir), "%s/Library/Caches", home);
+        mkdir(cacheDir, 0755);
+        snprintf(logPath, sizeof(logPath), "%s/CMCCNoAd.log", cacheDir);
+        snprintf(crashLogPath, sizeof(crashLogPath), "%s/CMCCNoAd-crash.log", cacheDir);
+        snprintf(launchMarker, sizeof(launchMarker), "%s/.CMCCNoAd.launch", cacheDir);
+        snprintf(safeModeMarker, sizeof(safeModeMarker), "%s/.CMCCNoAd.safemode", cacheDir);
+        strlcpy(CMCCLaunchMarkerPath, launchMarker, sizeof(CMCCLaunchMarkerPath));
+
+        BOOL previousCrashed = CMCCPathExists(launchMarker);
+        if (previousCrashed) {
+            unlink(launchMarker);
+            unlink(crashLogPath);
+            rename(logPath, crashLogPath);
+        }
+
+        CMCCLogBegin([NSString stringWithUTF8String:logPath]);
+        CMCCLogInstallCrashHandlers();
+        CMCCLog(@"==== CMCCNoAd ctor pid=%d bundle=%@ home=%s previousCrashed=%d ====",
+                getpid(), [NSBundle mainBundle].bundleIdentifier, home, previousCrashed);
+
+        NSString *previousLog = previousCrashed
+            ? CMCCLogReadFile([NSString stringWithUTF8String:crashLogPath])
+            : nil;
+
+        // 安全模式：30 分钟内不再注入，但每次启动都弹上次崩溃日志
+        struct stat safeInfo;
+        if (stat(safeModeMarker, &safeInfo) == 0) {
+            time_t now = time(NULL);
+            if (now - safeInfo.st_mtime < 1800) {
+                CMCCLog(@"safe mode active, skip injection");
+                if (previousLog.length > 0) {
+                    CMCCLogShowAlert(@"CMCCNoAd 上次启动崩溃日志（安全模式中）", previousLog);
+                }
+                return;
+            }
+            unlink(safeModeMarker);
+        }
+
+        if (previousCrashed) {
+            FILE *fp = fopen(safeModeMarker, "w");
+            if (fp != NULL) {
+                fclose(fp);
+            }
+            CMCCLog(@"previous launch crashed within 5s, entering safe mode for 30 minutes");
+            if (previousLog.length > 0) {
+                CMCCLogShowAlert(@"CMCCNoAd 检测到上次启动异常退出", previousLog);
+            }
             return;
         }
 
-        if ([fileManager fileExistsAtPath:launchMarker]) {
-            // 上次启动异常退出：写入安全模式标记，本次不注入
-            [fileManager removeItemAtPath:launchMarker error:nil];
-            [fileManager createFileAtPath:safeModeMarker contents:[NSData data] attributes:nil];
-            return;
-        }
+        // 没有崩溃记录，清掉过期的崩溃日志
+        unlink(crashLogPath);
 
-        [fileManager createFileAtPath:launchMarker contents:[NSData data] attributes:nil];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)),
+        FILE *markerFile = fopen(launchMarker, "w");
+        if (markerFile != NULL) {
+            fclose(markerFile);
+        }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5.0 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
-            [[NSFileManager defaultManager] removeItemAtPath:launchMarker error:nil];
+            unlink(CMCCLaunchMarkerPath);
+            CMCCLog(@"launch marker cleared (stable 5s)");
         });
 
         @try {
+            CMCCLog(@"step: check eligible process");
             if (![SADCore isEligibleProcess]) {
-                [fileManager removeItemAtPath:launchMarker error:nil];
+                CMCCLog(@"not eligible, exit");
+                unlink(launchMarker);
                 return;
             }
+            CMCCLog(@"step: %%init hooks");
             %init(CMCCNoAdHooks);
+            CMCCLog(@"step: SADCore install");
             [SADCore install];
+            CMCCLog(@"step: CMCCAdBlock install");
             [CMCCAdBlock install];
+            CMCCLog(@"step: ctor finished");
         } @catch (NSException *exception) {
-            (void)exception;
+            CMCCLog(@"ctor exception %@: %@", exception.name, exception.reason);
         }
     }
 }

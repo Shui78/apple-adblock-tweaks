@@ -6,6 +6,7 @@
 #import "SADCore.h"
 #import <QuartzCore/QuartzCore.h>
 #import <os/log.h>
+#import "CMCCLog.h"
 
 static NSString *const SADPreferencesDomain = @"com.shui78.cmccnoad";
 static CFTimeInterval SADProcessStartTime = 0;
@@ -580,6 +581,10 @@ static void SADPauseVideoLayer(UIView *view) {
 
 + (void)install {
     SADProcessStartTime = CACurrentMediaTime();
+    CMCCLog(@"SADCore install config enabled=%d blockControllers=%d launchWindow=%.1f",
+            [SADCore shared].config.enabled,
+            [SADCore shared].config.blockControllers,
+            [SADCore shared].config.launchWindow);
     if ([SADCore shared].config.logToFile) {
         SADClearDiag();
         SADDiag(@"process %@", [NSBundle mainBundle].bundleIdentifier);
@@ -591,6 +596,7 @@ static void SADPauseVideoLayer(UIView *view) {
                         object:nil
                          queue:[NSOperationQueue mainQueue]
                     usingBlock:^(__unused NSNotification *note) {
+                        CMCCLog(@"didFinishLaunching notification");
                         SADCore *core = [SADCore shared];
                         [core beginMonitoringWithWindow:core.config.launchWindow reason:@"launch"];
                     }];
@@ -655,6 +661,7 @@ static void SADPauseVideoLayer(UIView *view) {
     [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
 
     SADDiag(@"monitor start (%@, %.0fs)", reason, window);
+    CMCCLog(@"monitor start reason=%@ window=%.1f top=%@", reason, window, [self topViewControllerName]);
 }
 
 - (void)stopMonitoring {
@@ -664,6 +671,7 @@ static void SADPauseVideoLayer(UIView *view) {
     [self.timer invalidate];
     self.timer = nil;
     SADDiag(@"monitor stop clicks=%ld ad=%d", (long)self.clickCount, self.adDetected);
+    CMCCLog(@"monitor stop clicks=%ld ad=%d", (long)self.clickCount, self.adDetected);
     SADFlushDiag();
     [self deliverDiagnosticsIfNeeded];
 }
@@ -808,10 +816,17 @@ static void SADPauseVideoLayer(UIView *view) {
         [self scanVisibleWindows];
     } @catch (NSException *exception) {
         SADDiag(@"scan exception %@", exception.reason);
+        CMCCLog(@"scan exception %@: %@", exception.name, exception.reason);
     }
 
     if (elapsed >= self.nextSnapshot) {
         SADDiag(@"t=%.1f top=%@ windows=%lu skip=%ld ad=%d",
+                elapsed,
+                [self topViewControllerName],
+                (unsigned long)[UIApplication sharedApplication].windows.count,
+                (long)self.tickSkipCandidates,
+                self.adDetected);
+        CMCCLog(@"tick t=%.1f top=%@ windows=%lu skip=%ld ad=%d",
                 elapsed,
                 [self topViewControllerName],
                 (unsigned long)[UIApplication sharedApplication].windows.count,
@@ -1096,6 +1111,7 @@ static void SADPauseVideoLayer(UIView *view) {
     if (SADNameIsExcluded(className)) {
         return NO;
     }
+    CMCCLog(@"shouldBlockViewController YES %@", className);
     [SADCore noteAdDetected];
     return YES;
 }
@@ -1139,6 +1155,7 @@ static void SADPauseVideoLayer(UIView *view) {
         }
 
         SADDiag(@"dismiss %@", NSStringFromClass(viewController.class));
+        CMCCLog(@"dismiss ad VC %@", NSStringFromClass(viewController.class));
 
         UINavigationController *navigationController = viewController.navigationController;
         if (navigationController != nil &&
@@ -1165,6 +1182,7 @@ static void SADPauseVideoLayer(UIView *view) {
     view.hidden = YES;
     view.alpha = 0.0;
     view.userInteractionEnabled = NO;
+    CMCCLog(@"hide ad view %@", NSStringFromClass(viewController.class));
 }
 
 #pragma mark 行为拦截

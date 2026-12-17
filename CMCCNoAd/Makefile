@@ -7,7 +7,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = CMCCNoAd
 
-CMCCNoAd_FILES = Tweak.xm SADCore.m CMCCAdBlock.m
+CMCCNoAd_FILES = Tweak.xm SADCore.m CMCCAdBlock.m CMCCLog.m
 CMCCNoAd_CFLAGS = -fobjc-arc -Wall -Wno-unused-function -Wno-unused-parameter -Wno-deprecated-declarations
 CMCCNoAd_FRAMEWORKS = UIKit Foundation QuartzCore CoreMotion StoreKit
 
