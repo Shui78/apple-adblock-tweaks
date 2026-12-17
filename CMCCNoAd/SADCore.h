@@ -46,6 +46,10 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL)shouldBlockViewController:(nullable UIViewController *)viewController;
 + (BOOL)shouldBlockPresentation:(nullable UIViewController *)viewController;
 + (void)dismissBlockedViewController:(UIViewController *)viewController;
+/// 在 viewWillAppear 阶段把广告控制器视图直接隐藏，确保首帧不可见。
++ (void)hideBlockedViewController:(nullable UIViewController *)viewController;
+/// 隐藏广告控制器视图并立即无动画关闭，用于 viewDidAppear 阶段。
++ (void)suppressBlockedViewController:(nullable UIViewController *)viewController;
 
 + (BOOL)shouldBlockMotion;
 + (BOOL)shouldBlockAdJump;

@@ -16,8 +16,9 @@
    - `/biz-orange/DN/init/startInit`
    - `/biz-orange/DN/explorePage/getAdverList`
    - `/biz-orange/DN/emotionMarket`
+   - `/ngpsie/psieappaiddsdkserver/merger/getFeatureAndInferRule`（`h.app.coc.10086.cn`，开屏广告 SDK 特性开关）
    - `/zapi/app_common/homeWelcome/welcome.do`（`m.sd.10086.cn`）
-2. **控制器层**：Hook `UIViewController`，识别开屏广告控制器后立即关闭
+2. **控制器层**：Hook `UIViewController`，在 `viewWillAppear` 首帧绘制前把广告控制器隐藏，`viewDidAppear` 后立即无动画关闭
 3. **交互层**：启动后 12 秒内自动点击「跳过 / Skip」、把占屏大图/视频设为透明、禁用摇一摇（加速度计/陀螺仪）并拦截广告跳转
 
 ### 安装
@@ -53,10 +54,10 @@ defaults write com.shui78.cmccnoad VerboseLog -bool true
 export THEOS=~/theos
 
 # rootless（默认）
-make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+make package
 
 # rootful
-make package FINALPACKAGE=1
+make package SCHEME=
 ```
 
 产物位于 `CMCCNoAd/packages/`。

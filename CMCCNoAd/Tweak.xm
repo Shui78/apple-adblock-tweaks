@@ -16,11 +16,28 @@
 
 %hook UIViewController
 
+- (void)viewWillAppear:(BOOL)animated {
+    BOOL isAd = NO;
+    @try {
+        isAd = [SADCore shouldBlockViewController:self];
+        if (isAd) {
+            // 在首帧绘制前先把广告控制器隐藏，避免闪现
+            [SADCore hideBlockedViewController:self];
+        }
+    } @catch (NSException *exception) {
+        (void)exception;
+    }
+    %orig;
+    if (isAd) {
+        [SADCore hideBlockedViewController:self];
+    }
+}
+
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     @try {
         if ([SADCore shouldBlockViewController:self]) {
-            [SADCore dismissBlockedViewController:self];
+            [SADCore suppressBlockedViewController:self];
         }
     } @catch (NSException *exception) {
         (void)exception;

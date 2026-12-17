@@ -74,6 +74,7 @@ static BOOL CMCCReadBoolPreference(NSString *key, BOOL fallback) {
             @"app.10086.cn",
             @"client.app.10086.cn",
             @"client.app.coc.10086.cn",
+            @"h.app.coc.10086.cn",
             @"m.sd.10086.cn",
         ];
     });
@@ -91,6 +92,8 @@ static BOOL CMCCReadBoolPreference(NSString *key, BOOL fallback) {
             @"/biz-orange/DN/explorePage/getAdverList",
             // 营销活动 / 推荐位
             @"/biz-orange/DN/emotionMarket",
+            // 开屏广告 SDK 特性开关 / 广告规则下发
+            @"/ngpsie/psieappaiddsdkserver/merger/getFeatureAndInferRule",
             // 欢迎页（开屏）接口
             @"/zapi/app_common/homeWelcome/welcome.do",
         ];

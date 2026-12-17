@@ -203,6 +203,7 @@ static NSArray<NSString *> *SADStringArrayValue(NSDictionary *preferences, NSStr
     NSArray<NSString *> *extraKeywords = SADStringArrayValue(preferences, @"ExtraKeywords");
     config.extraKeywords = extraKeywords.count > 0 ? extraKeywords : @[
         @"MiguSplash", @"MiguLaunchAd", @"CMCCSplash", @"CMCCLaunchAd", @"10086Splash",
+        @"CMCCAd", @"CMCCAdv", @"MiguAd", @"MiguAdv",
     ];
     config.disabledBundles = SADStringArrayValue(preferences, @"DisabledBundles");
     config.enabledBundles = SADStringArrayValue(preferences, @"EnabledBundles");
@@ -1144,6 +1145,43 @@ static void SADPauseVideoLayer(UIView *view) {
             return;
         }
 
+        if (viewController.presentingViewController != nil) {
+            [viewController dismissViewControllerAnimated:NO completion:nil];
+        }
+    });
+}
+
++ (void)hideBlockedViewController:(UIViewController *)viewController {
+    if (viewController == nil) {
+        return;
+    }
+    UIView *view = viewController.viewIfLoaded;
+    if (view == nil) {
+        return;
+    }
+    view.hidden = YES;
+    view.alpha = 0.0;
+    view.userInteractionEnabled = NO;
+}
+
++ (void)suppressBlockedViewController:(UIViewController *)viewController {
+    if (viewController == nil) {
+        return;
+    }
+    [SADCore noteAdDetected];
+    [SADCore hideBlockedViewController:viewController];
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (viewController.isBeingDismissed) {
+            return;
+        }
+        UINavigationController *navigationController = viewController.navigationController;
+        if (navigationController != nil &&
+            navigationController.viewControllers.lastObject == viewController &&
+            navigationController.viewControllers.count > 1) {
+            [navigationController popViewControllerAnimated:NO];
+            return;
+        }
         if (viewController.presentingViewController != nil) {
             [viewController dismissViewControllerAnimated:NO completion:nil];
         }
