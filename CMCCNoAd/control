@@ -1,6 +1,6 @@
 Package: com.shui78.cmccnoad
 Name: 中国移动去开屏广告
-Version: 1.4.0~debug
+Version: 1.4.1~debug
 Architecture: iphoneos-arm
 Description: 中国移动（手机营业厅）去开屏广告插件：拦截开屏广告接口、自动跳过开屏广告、防摇一摇跳转。
 Maintainer: Shui78

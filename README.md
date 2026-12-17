@@ -30,6 +30,14 @@
 | rootless（Dopamine、palera1n rootless，存在 `/var/jb`） | `*_iphoneos-arm64.deb` |
 | rootful（unc0ver、Taurine、checkra1n） | `*_iphoneos-arm.deb` |
 
+### 巨魔（TrollStore）注入
+
+插件已内置 `MSHookMessageEx` 的 runtime 实现，不再依赖 `CydiaSubstrate`，可直接用于巨魔注入：
+
+1. 用 TrollFools 等工具把 `CMCCNoAd.dylib` 注入中国移动 App 的 IPA；
+2. 用 TrollStore 安装注入后的 IPA；
+3. 启动 App 即可生效（不需要越狱）。
+
 ### 配置（可选）
 
 配置文件路径：`/var/mobile/Library/Preferences/com.shui78.cmccnoad.plist`
