@@ -1,0 +1,11 @@
+# 构建产物
+packages/
+.theos/
+*.deb
+*.dylib
+*.plist.tmp
+*.o
+*.a
+
+# 系统文件
+.DS_Store

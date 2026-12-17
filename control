@@ -1,0 +1,9 @@
+Package: com.shui78.adblocktweaks
+Name: AdBlockTweaks
+Version: 0.0.1
+Architecture: iphoneos-arm
+Description: 苹果软件去广告插件（Theos Tweak 模板）
+Maintainer: Shui78
+Author: Shui78
+Section: Tweaks
+Depends: mobilesubstrate
