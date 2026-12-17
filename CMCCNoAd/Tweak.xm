@@ -265,49 +265,42 @@ completionHandler:(void (^)(BOOL success))completion {
         return;
     }
     @try {
-        CMCCLog(@"CMCCStartContentView didMoveToWindow -> hide presentation container chain");
-        // 只隐藏开屏自己的呈现容器（一直到 UITransitionView 之前），不碰主窗口里的首页
-        UIView *current = self;
-        NSInteger guard = 0;
-        while (current != nil && guard < 8) {
-            UIView *parent = current.superview;
-            if (parent == nil || [parent isKindOfClass:[UIWindow class]] ||
-                [NSStringFromClass(parent.class) isEqualToString:@"UITransitionView"]) {
-                break;
-            }
-            current.hidden = YES;
-            current.alpha = 0.0;
-            current.userInteractionEnabled = NO;
-            current = parent;
-            guard += 1;
-        }
-        // 不点击跳过，让 App 按自己的倒计时正常关闭开屏；仅定时再次确认隐藏，防止被恢复
+        CMCCLog(@"CMCCStartContentView didMoveToWindow -> hide immediately + force skip");
+        self.hidden = YES;
+        self.alpha = 0.0;
+        self.userInteractionEnabled = NO;
         __weak typeof(self) weakSelf = self;
-        const double delays[] = {0.3, 0.8, 1.5, 2.5};
+        __block BOOL skipSent = NO;
+        const double delays[] = {0.08, 0.2, 0.4, 0.8};
         for (int index = 0; index < 4; index++) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delays[index] * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
+                if (skipSent) {
+                    return;
+                }
                 __strong typeof(weakSelf) strongSelf = weakSelf;
                 if (strongSelf == nil || strongSelf.superview == nil) {
                     return;
                 }
-                UIView *view = strongSelf;
-                NSInteger innerGuard = 0;
-                while (view != nil && innerGuard < 8) {
-                    UIView *parent = view.superview;
-                    if (parent == nil || [parent isKindOfClass:[UIWindow class]] ||
-                        [NSStringFromClass(parent.class) isEqualToString:@"UITransitionView"]) {
-                        break;
-                    }
-                    if (!view.hidden || view.alpha > 0.02) {
-                        view.hidden = YES;
-                        view.alpha = 0.0;
-                    }
-                    view = parent;
-                    innerGuard += 1;
+                if (CMCCTryClickSkipInView(strongSelf)) {
+                    skipSent = YES;
+                    CMCCLog(@"skip sent once, stop retrying");
                 }
             });
         }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (skipSent) {
+                return;
+            }
+            __strong typeof(weakSelf) strongSelf = weakSelf;
+            if (strongSelf.superview != nil) {
+                // 跳过按钮始终没点到时，把承载开屏的父容器一并隐藏，避免白屏等倒计时
+                CMCCLog(@"fallback: hide splash superview %@", NSStringFromClass(strongSelf.superview.class));
+                strongSelf.superview.hidden = YES;
+                strongSelf.superview.alpha = 0.0;
+            }
+        });
     } @catch (NSException *exception) {
         (void)exception;
     }
@@ -388,11 +381,8 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
         }
 
         CMCCLogBegin([NSString stringWithUTF8String:logPath]);
-        NSString *logPathObj = [NSString stringWithUTF8String:logPath];
-        NSString *reportPath = [[logPathObj stringByDeletingLastPathComponent]
-            stringByAppendingPathComponent:@"CMCCNoAd-urls.txt"];
         CMCCLogInstallCrashHandlers();
-        CMCCLog(@"==== CMCCNoAd v1.7.3-debug ctor pid=%d bundle=%@ home=%s previousCrashed=%d ====",
+        CMCCLog(@"==== CMCCNoAd v1.8.0 ctor pid=%d bundle=%@ home=%s previousCrashed=%d ====",
                 getpid(), [NSBundle mainBundle].bundleIdentifier, home, previousCrashed);
 
         // 无论如何都尝试读取上一次的崩溃日志（上次崩溃可能发生在更早一次启动里）
@@ -461,50 +451,6 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
             [CMCCAdBlock install];
             CMCCLog(@"step: ctor finished");
 
-            // 调试横幅：确认插件是否真的注入成功，并显示网络层统计
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
-                           dispatch_get_main_queue(), ^{
-                CMCCLog(@"after 2s: seen=%ld blocked=%ld",
-                        (long)[CMCCAdBlock seenCount], (long)[CMCCAdBlock blockedCount]);
-                NSString *status = [NSString stringWithFormat:
-                    @"CMCCNoAd 1.7.3 调试版已注入\n网络层: 见到 %ld 个请求 / 拦截 %ld 个\n控制器层: %@",
-                    (long)[CMCCAdBlock seenCount],
-                    (long)[CMCCAdBlock blockedCount],
-                    [SADCore shared].config.blockControllers ? @"开" : @"关"];
-                [SADCore showDebugBanner:status];
-            });
-
-            // 10 秒后自动把网络诊断报告写入剪贴板：App 弹窗会被开屏 Controller 一起关掉，所以不用弹窗
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10.0 * NSEC_PER_SEC)),
-                           dispatch_get_main_queue(), ^{
-                NSString *report = [CMCCAdBlock diagnosticText];
-                // 追加关键日志：控制器出现记录 / 拦截匹配 / tick 扫描（用来找开屏页面类名）
-                NSString *rawLog = CMCCLogReadFile(logPathObj);
-                NSMutableArray<NSString *> *kept = [NSMutableArray array];
-                NSArray<NSString *> *needles = @[@"appear", @"shouldBlock", @"hide", @"dismiss",
-                                                 @"tick", @"skip", @" top=", @"windows=", @"scan ", @"wins=", @"monitor "];
-                for (NSString *line in [rawLog componentsSeparatedByString:@"\n"]) {
-                    for (NSString *needle in needles) {
-                        if ([line containsString:needle]) {
-                            [kept addObject:line];
-                            break;
-                        }
-                    }
-                }
-                if (kept.count > 220) {
-                    kept = [[kept subarrayWithRange:NSMakeRange(kept.count - 220, 220)] mutableCopy];
-                }
-                NSString *combined = [NSString stringWithFormat:@"%@\n==== 控制器日志（最后 220 条关键行）====\n%@",
-                                      report, [kept componentsJoinedByString:@"\n"]];
-                CMCCLog(@"10s diagnostic:\n%@", report);
-                [combined writeToFile:reportPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
-                [UIPasteboard generalPasteboard].string = combined;
-                CMCCLog(@"diagnostic copied to pasteboard (%lu chars)", (unsigned long)combined.length);
-                NSString *banner = [NSString stringWithFormat:
-                    @"CMCCNoAd 1.7.3\n诊断日志已复制到剪贴板\n见到 %ld 个请求 / 拦截 %ld 个\n切到微信长按粘贴发我",
-                    (long)[CMCCAdBlock seenCount], (long)[CMCCAdBlock blockedCount]];
-                [SADCore showDebugBanner:banner];
-            });
         } @catch (NSException *exception) {
             CMCCLog(@"ctor exception %@: %@", exception.name, exception.reason);
         }
