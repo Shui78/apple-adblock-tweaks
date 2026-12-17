@@ -281,8 +281,10 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
         }
 
         CMCCLogBegin([NSString stringWithUTF8String:logPath]);
+        NSString *reportPath = [[[NSString stringWithUTF8String:logPath] stringByDeletingLastPathComponent]
+            stringByAppendingPathComponent:@"CMCCNoAd-urls.txt"];
         CMCCLogInstallCrashHandlers();
-        CMCCLog(@"==== CMCCNoAd v1.6.0-debug ctor pid=%d bundle=%@ home=%s previousCrashed=%d ====",
+        CMCCLog(@"==== CMCCNoAd v1.6.1-debug ctor pid=%d bundle=%@ home=%s previousCrashed=%d ====",
                 getpid(), [NSBundle mainBundle].bundleIdentifier, home, previousCrashed);
 
         // 无论如何都尝试读取上一次的崩溃日志（上次崩溃可能发生在更早一次启动里）
@@ -357,22 +359,25 @@ static char CMCCLaunchMarkerPath[PATH_MAX];
                 CMCCLog(@"after 2s: seen=%ld blocked=%ld",
                         (long)[CMCCAdBlock seenCount], (long)[CMCCAdBlock blockedCount]);
                 NSString *status = [NSString stringWithFormat:
-                    @"CMCCNoAd 1.6.0 调试版已注入\n网络层: 见到 %ld 个请求 / 拦截 %ld 个\n控制器层: %@",
+                    @"CMCCNoAd 1.6.1 调试版已注入\n网络层: 见到 %ld 个请求 / 拦截 %ld 个\n控制器层: %@",
                     (long)[CMCCAdBlock seenCount],
                     (long)[CMCCAdBlock blockedCount],
                     [SADCore shared].config.blockControllers ? @"开" : @"关"];
                 [SADCore showDebugBanner:status];
             });
 
-            // 8 秒后弹出网络诊断框：把所有经过 NSURLProtocol 的 URL 交给用户复制反馈
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)),
+            // 10 秒后自动把网络诊断报告写入剪贴板：App 弹窗会被开屏 Controller 一起关掉，所以不用弹窗
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(10.0 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
                 NSString *report = [CMCCAdBlock diagnosticText];
-                CMCCLog(@"8s diagnostic:\n%@", report);
-                NSString *preview = report.length > 900
-                    ? [[report substringToIndex:900] stringByAppendingString:@"\n…（完整内容点“复制日志”）"]
-                    : report;
-                CMCCLogShowNotice(@"CMCCNoAd 1.6.0 网络诊断", preview, report);
+                CMCCLog(@"10s diagnostic:\n%@", report);
+                [report writeToFile:reportPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+                [UIPasteboard generalPasteboard].string = report;
+                CMCCLog(@"diagnostic copied to pasteboard (%lu chars)", (unsigned long)report.length);
+                NSString *banner = [NSString stringWithFormat:
+                    @"CMCCNoAd 1.6.1\n诊断日志已复制到剪贴板\n见到 %ld 个请求 / 拦截 %ld 个\n切到微信长按粘贴发我",
+                    (long)[CMCCAdBlock seenCount], (long)[CMCCAdBlock blockedCount]];
+                [SADCore showDebugBanner:banner];
             });
         } @catch (NSException *exception) {
             CMCCLog(@"ctor exception %@: %@", exception.name, exception.reason);
